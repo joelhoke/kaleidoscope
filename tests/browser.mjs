@@ -24,6 +24,59 @@ const settle=p=>p.evaluate(async()=>{await new Promise(requestAnimationFrame);aw
 const fill=async(p,id,value)=>{await p.fill('#'+id,String(value));await p.press('#'+id,'Enter');await settle(p)}
 const seek=async(p,t)=>{await click(p,'current');await fill(p,'name-input',t)}
 const canvas=async p=>{await settle(p);return Buffer.from(await p.evaluate(()=>document.querySelector('#art').toDataURL().split(',')[1]),'base64')}
+const selectPalette=async(p,name)=>{
+ await click(p,'palette')
+ await p.getByRole('menuitem',{name,exact:true}).click()
+}
+const hex=async(p,tone,value)=>{
+ const field=p.getByLabel(tone+' hex')
+ await field.fill(value);await field.press('Enter')
+}
+async function checkCustomPalette(p){
+ await selectPalette(p,'Custom')
+ const color=p.getByLabel('Glass base color')
+ assert.equal(await color.inputValue(),'#ff750e')
+ const original=await canvas(p)
+ await color.fill('#24aa57')
+ assert(!original.equals(await canvas(p)),'picker updates paused artwork')
+ await click(p,'undo');assert(original.equals(await canvas(p)))
+ await click(p,'redo');assert.equal(await color.inputValue(),'#24aa57')
+ await hex(p,'Glass base','bad-hex');assert.equal(await color.inputValue(),'#24aa57')
+ await hex(p,'Glass base','abc');assert.equal(await color.inputValue(),'#aabbcc')
+ await hex(p,'Wave base','#ef129b')
+ await click(p,'swap-palette');assert.equal(await color.inputValue(),'#ef129b')
+ const edited=await canvas(p)
+ await selectPalette(p,'Glacier');assert(await p.locator('#custom-palette').isHidden())
+ await selectPalette(p,'Custom');assert(edited.equals(await canvas(p)),'custom colors retained across presets')
+ await selectPalette(p,'Amber & Cyan')
+ await click(p,'customize-palette')
+ assert(original.equals(await canvas(p)),'customize copies the selected preset')
+ for(const group of ['Glass','Wave']){
+   await hex(p,group+' shadow','222')
+   await hex(p,group+' base','888')
+   await hex(p,group+' highlight','eee')
+ }
+ await click(p,'motion-tab')
+ for(const mode of ['flat','relief','shells']){
+   await click(p,mode);await settle(p)
+   const {peak,cast}=await p.locator('#art').evaluate(art=>{
+     const probe=document.createElement('canvas')
+     probe.width=probe.height=128
+     const ctx=probe.getContext('2d')
+     ctx.drawImage(art,0,0,128,128)
+     const pixels=ctx.getImageData(0,0,128,128).data
+     let peak=0,cast=0
+     for(let i=0;i<pixels.length;i+=4){
+       peak=Math.max(peak,pixels[i])
+       cast=Math.max(cast,Math.abs(pixels[i]-pixels[i+1]),Math.abs(pixels[i]-pixels[i+2]))
+     }
+     return {peak,cast}
+   })
+   assert(peak>80&&cast<=1,mode+' should preserve a neutral palette')
+ }
+ await click(p,'optics-tab')
+ await click(p,'reset')
+}
 const drag=async(p,id,dx,dy,x=.5,y=.5)=>{
  const b=await p.locator('#'+id).boundingBox(),sx=b.x+b.width*x,sy=b.y+b.height*y
  await p.mouse.move(sx,sy);await p.mouse.down();await p.mouse.move(sx+dx,sy+dy,{steps:10});await p.mouse.up();await settle(p)
@@ -103,6 +156,8 @@ async function verify(){
  const size=await p.locator('#art').evaluate(c=>[c.width,c.height])
  assert.deepEqual(size,[1080,1080])
  const first=await canvas(p)
+ await checkCustomPalette(p)
+ assert(first.equals(await canvas(p)),'reset restores built-in palette')
  await seek(p,12)
  assert(first.equals(await canvas(p)),'0 and 12 preview frames must match')
  await seek(p,2.33)
@@ -133,6 +188,9 @@ async function verify(){
  await fill(p,'seed',50712)
  assert.equal(await p.inputValue('#symmetry'),'12')
  await seek(p,0)
+ await click(p,'customize-palette')
+ await hex(p,'Glass base','1458b4')
+ await click(p,'key-palette')
  await click(p,'key-rotation')
  await click(p,'motion-tab')
  await click(p,'relief')
@@ -140,8 +198,10 @@ async function verify(){
  await seek(p,6)
  await drag(p,'art',76,45)
  await click(p,'optics-tab')
+ await hex(p,'Glass base','#e68012')
  await click(p,'value-rotation');await fill(p,'name-input',15)
  await seek(p,3)
+ assert.equal(await p.getByLabel('Glass base color').inputValue(),'#7d6c63')
  await click(p,'save-as');await fill(p,'name-input','QA reflection')
  assert.equal(await p.textContent('#title'),'QA reflection')
  const atThree=await canvas(p)
@@ -156,6 +216,7 @@ async function verify(){
  assert.equal(project.study.tracks.camera.length,2)
  assert.equal(project.study.tracks.rotation.length,2)
  assert.equal(project.study.tracks.rotation[1].value,15)
+ assert.deepEqual(project.study.tracks.palette.map(k=>[k.time,k.value[1]]),[[0,'1458b4'],[6,'e68012']])
  assert.equal(project.study.style,'relief')
  await click(p,'live');await p.waitForFunction(()=>!!document.fullscreenElement)
  await p.keyboard.press('ArrowRight')
@@ -170,7 +231,8 @@ async function verify(){
  await q.setInputFiles('#file-input',out+'study.json')
  await q.waitForFunction(()=>document.querySelector('#title').textContent==='QA reflection')
  assert(atThree.equals(await canvas(q)),'new browser project transfer pose')
- console.log('Seed, locks, tracks, name, reload, fullscreen keyboard and transfer passed')
+ assert.equal(await q.getByLabel('Glass base color').inputValue(),'#7d6c63')
+ console.log('Custom palette, seed, locks, tracks, name, reload, fullscreen keyboard and transfer passed')
  const samples=[0,1,90,180,270,358,359]
  for(const frame of samples){
    await seek(q,frame/30)

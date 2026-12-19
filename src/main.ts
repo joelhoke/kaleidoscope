@@ -6,9 +6,10 @@ import './optics.css'
 import {Instrument} from './scene.ts'
 import {all, el, escapeText, icon, paletteOption, scaffold, tool} from './layout.ts'
 import {loadLibrary,saveLibrary,savePosition} from './storage.ts'
-import {change, clamp, controls, copy, duration, front, initialLibrary, keyAt, limits, names, palettes, parseProject, randomize, removeKey, sample, setKey, snap, tracks, wrap,
+import {change, clamp, colorsAt, controls, copy, duration, front, initialLibrary, keyAt, limits, names, palettes, parseProject, randomize, removeKey, sample, setKey, snap, tracks, wrap,
   type CameraPose, type Entry, type Library, type Slider, type Study, type Track, type Values} from './study.ts'
 import {exportDialog} from './export.ts'
+import {paletteEditor} from './palette-editor.ts'
 
 scaffold()
 const button=(id:string)=>el<HTMLButtonElement>('#'+id)
@@ -256,11 +257,14 @@ on('export',()=>{
 function format(k:Slider,n:number) {
   return k==='spacing'?n.toFixed(2)+'×':k==='phase'||k==='rotation'?Math.round(n)+'°':k==='symmetry'?String(Math.round(n)):Math.round(n)+'%'
 }
-let lastPal=-1
+const updatePalette=paletteEditor({
+  begin:()=>push(),pause:()=>autoPause('palette'),message,
+  change:colors=>edit('palette',colors)
+})
 function updateValues(v:Values) {
   for(const k of controls){
     if(k==='palette'){
-      if(v.palette!==lastPal){lastPal=v.palette;el('#selected-palette').innerHTML=paletteOption(lastPal)}
+      updatePalette(v.palette)
       continue
     }
     const [min,max]=limits[k]
@@ -355,11 +359,24 @@ for(const key of controls){
     })
   })
 }
+function selectPalette(value:Values['palette']){
+  push();autoPause('palette');edit('palette',value)
+  if(Array.isArray(value))el('#custom-palette').scrollIntoView({block:'nearest'})
+}
+on('customize-palette',()=>selectPalette(colorsAt(study,time)))
+on('swap-palette',()=>{
+  const colors=colorsAt(study,time)
+  selectPalette([...colors.slice(3),...colors.slice(0,3)])
+})
 on('palette',()=>{
-  const index=sample(study,time).palette
-  menu(button('palette'),palettes.map((p,i)=>({text:paletteOption(i),active:i===index,fn:()=>{
-    if(i!==index){push();autoPause('palette');edit('palette',i)}
-  }})),button('palette').offsetWidth)
+  const value=sample(study,time).palette
+  const custom=Array.isArray(value)?value:study.lastCustom??colorsAt(study,time)
+  menu(button('palette'),[...palettes.map((_,i)=>({text:paletteOption(i),active:i===value,fn:()=>{
+    if(i!==sample(study,time).palette)selectPalette(i)
+  }})),{text:paletteOption(custom),active:Array.isArray(value),fn:()=>{
+    if(!Array.isArray(sample(study,time).palette))selectPalette(custom)
+    else el('#custom-palette').scrollIntoView({block:'nearest'})
+  }}],button('palette').offsetWidth)
 })
 function tab(motion:boolean){
   pressed('motion-tab',motion);pressed('optics-tab',!motion)

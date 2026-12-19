@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {initialLibrary, between, change, copy, duration, parseProject, project, randomize, sample, setKey, wrap} from '../src/study.ts'
+import {initialLibrary, between, change, colorsAt, copy, duration, palettes, parseProject, project, randomize, removeKey, sample, setKey, wrap} from '../src/study.ts'
 import {boundary, D, rotate} from '../src/chamber.ts'
 import {loadLibrary, saveLibrary} from '../src/storage.ts'
 const fresh=()=>initialLibrary().entries[0].edit
@@ -53,6 +53,45 @@ test('camera, palette, piece edits and animation survive JSON transfer',()=>{
   assert.deepEqual(sample(b.study,3).camera,{yaw:30,pitch:18,zoom:1.5})
   assert.deepEqual(sample(a,12),sample(a,0))
 })
+test('custom colors are independent of presets, rerolls and other keyframes',()=>{
+  const a=fresh()
+  const original=copy(palettes[0].colors)
+  const dark=Array(6).fill('000000'),light=Array(6).fill('ffffff')
+  change(a,'palette',0,dark)
+  setKey(a,'palette',0,sample(a,0).palette)
+  change(a,'palette',6,light)
+  dark[0]='ff0000';light[0]='00ff00'
+  assert.deepEqual(colorsAt(a,0),Array(6).fill('000000'))
+  assert.deepEqual(colorsAt(a,6),Array(6).fill('ffffff'))
+  assert.deepEqual(sample(a,3).palette,Array(6).fill('808080'))
+  assert.deepEqual(colorsAt(a,9),colorsAt(a,3))
+  assert.deepEqual(colorsAt(a,12),colorsAt(a,0))
+  a.locks=['palette'];randomize(a,3456)
+  const b=parseProject(JSON.parse(JSON.stringify(project(a,3)))).study
+  assert.deepEqual(b,a)
+  assert.equal(b.tracks.palette?.length,2)
+  change(b,'palette',6,1)
+  assert.deepEqual(colorsAt(b,6),palettes[1].colors)
+  assert.deepEqual(colorsAt(b,3),['490513','802334','806a49','1b0946','4d3080','806580'])
+  removeKey(b,'palette',6);removeKey(b,'palette',0)
+  assert.deepEqual(b.values.palette,Array(6).fill('000000'))
+  b.locks=[];randomize(b,73432)
+  assert.equal(typeof b.values.palette,'number')
+  assert.deepEqual(b.lastCustom,Array(6).fill('ffffff'))
+  assert.deepEqual(palettes[0].colors,original)
+})
+test('projects reject malformed custom swatches, including on palette tracks',()=>{
+  for(const colors of [[],['000000'],Array(7).fill('000000'),Array(6).fill('#fff'),Array(6).fill('xxyyzz'),Array(6).fill(111111)]){
+    const a=fresh()
+    a.values.palette=colors
+    assert.throws(()=>parseProject(project(a,0)))
+    a.values.palette=0
+    setKey(a,'palette',0,colors)
+    assert.throws(()=>parseProject(project(a,0)))
+    a.tracks={};a.lastCustom=colors
+    assert.throws(()=>parseProject(project(a,0)))
+  }
+})
 test('invalid files cannot replace the working study',()=>{
   const input=project(fresh(),2)
   const invalid=copy(input)
@@ -76,6 +115,7 @@ test('library compression round-trips independent wheels and edits',()=>{
   Object.defineProperty(globalThis,'localStorage',{value:{getItem:(k:string)=>data.get(k),setItem:(k:string,v:string)=>data.set(k,v)}})
   const lib=initialLibrary()
   lib.entries[0].edit.pieces[3].color='#123abc'
+  change(lib.entries[0].edit,'palette',0,['123456','00ff00','abcdef','fabb90','de12aa','ade589'])
   saveLibrary(lib)
   const loaded=loadLibrary()
   assert.deepEqual(loaded,lib)

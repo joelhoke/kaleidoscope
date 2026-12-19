@@ -22,7 +22,7 @@ void main(){
 }`
 const finishShader = `
 uniform sampler2D src, blur1, blur2, blur3, blur4, blur5;
-uniform float glow;
+uniform float glow,uCustom;
 varying vec2 st;
 void main(){
   vec3 c=texture2D(src,st).rgb;
@@ -31,7 +31,7 @@ void main(){
   vec3 halo=(a*.28+b*.20+d*.17+e*.13+f*.15);
   c=mix(c,a,.034*glow);
   c+=halo*halo*glow*.66 + halo*.24*glow+f*f*.17*glow;
-  c+=vec3(.016,.016,.020);
+  c+=mix(vec3(.016,.016,.020),vec3(.016),uCustom);
   gl_FragColor=vec4(clamp(c,0.,1.),1.);
 }`
 function target() {
@@ -54,7 +54,7 @@ export class Instrument {
   private blur=new THREE.ShaderMaterial({vertexShader:quadVertex,fragmentShader:blurShader,
     uniforms:{source:{value:null},stepSize:{value:new THREE.Vector2()}},depthTest:false,depthWrite:false})
   private finish=new THREE.ShaderMaterial({vertexShader:quadVertex,fragmentShader:finishShader,
-    uniforms:{src:{value:this.surface.texture},glow:{value:1},...Object.fromEntries(this.blurs.map((t,i)=>['blur'+(i+1),{value:t.texture}]))},depthTest:false,depthWrite:false})
+    uniforms:{src:{value:this.surface.texture},glow:{value:1},uCustom:this.glass.customLight,...Object.fromEntries(this.blurs.map((t,i)=>['blur'+(i+1),{value:t.texture}]))},depthTest:false,depthWrite:false})
   private quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),this.finish)
   private w=0
   private h=0
@@ -74,7 +74,7 @@ export class Instrument {
     for(let i=0;i<8;i++){
       const mat=new THREE.ShaderMaterial({vertexShader:mirrors+vertexShader,fragmentShader:mirrors+fragmentShader,
         uniforms:{...Object.fromEntries('uTime uN uThree uTriangle uRipple uGuide uDepth uShell uLayer uTwin uDuet uScale uRelief'.split(' ').map(k=>[k,{value:0}])),
-          uCell:{value:this.cells[i>=4?1:0].texture},uRange:{value:new THREE.Vector2()}},
+          uCustom:this.glass.customLight,uCell:{value:this.cells[i>=4?1:0].texture},uRange:{value:new THREE.Vector2()}},
         side:THREE.DoubleSide,forceSinglePass:true})
       const mesh=new THREE.Mesh(this.flat,mat)
       mesh.frustumCulled=false

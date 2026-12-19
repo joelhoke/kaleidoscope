@@ -27,6 +27,14 @@ Start with **Amber Bloom** for an outward color wave, **Event Horizon** for a co
 4. **Animate a change.** Scrub the timeline, click the diamond beside a control, then move to another time and adjust its value. The next keyframe is added automatically. The camera can be keyed the same way. Click a filled diamond to remove that keyframe.
 5. **Inspect the depth.** Under **Motion & depth**, choose sculpted relief or volumetric shells and drag to orbit. Both modes use the same reflected field as the optical view.
 
+## Choose your colors
+
+In **Optics**, click **Customize** beside **Palette** to copy the current preset. Click a swatch or enter a three- or six-digit hex code to set the shadow, base, and highlight for the glass and the traveling wave. Custom colors use neutral lighting. **Swap** exchanges the two columns.
+
+Try another preset and choose **Custom** in the palette menu to recall your last colors in this study. Pieces you colored individually keep their own color until you choose **Auto** in the object chamber.
+
+To animate the palette, click its diamond, move the playhead, then change a swatch. Each keyframe stores all six colors, which blend across the loop.
+
 ## Playback and export
 
 | Key | Action |

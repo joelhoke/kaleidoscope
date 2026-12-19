@@ -1,10 +1,21 @@
 import * as THREE from 'three'
 import {D,maxObjects,rotate} from './chamber.ts'
-import {sample,duration,wrap,palettes,between,type Study,type Values} from './study.ts'
+import {sample,duration,wrap,paletteColors,between,type Palette,type Study,type Values} from './study.ts'
 import glassShader from './glass.glsl?raw'
 
 const colorNames=['uWarm','uGold','uLight','uBlue','uAqua','uIce']
-const colors=palettes.map(p=>p.colors.map(hex=>new THREE.Vector3(...[0,2,4].map(i=>parseInt(hex.slice(i,i+2),16)/255))))
+// Edits replace the swatch array. Cache its vectors across animation frames
+// without retaining old colors after a study or undo entry is discarded.
+const vectors=new WeakMap<string[],THREE.Vector3[]>()
+function colors(p:Palette) {
+  const hexes=paletteColors(p)
+  let result=vectors.get(hexes)
+  if(!result){
+    result=hexes.map(hex=>new THREE.Vector3(...[0,2,4].map(i=>parseInt(hex.slice(i,i+2),16)/255)))
+    vectors.set(hexes,result)
+  }
+  return result
+}
 export function wheelAngle(v:Values,t:number){
   const phase=2*Math.PI*wrap(t)/duration
   return v.rotation*D+v.tumble*.006*(Math.sin(phase)+.24*Math.sin(phase*2))
@@ -19,6 +30,8 @@ export function pose(piece:Study['pieces'][number],v:Values,t:number){
   return {...pos,angle:piece.angle*D+a+flow*13*Math.sin(w*2+piece.tone*231),dx,dy}
 }
 export class Glass {
+  // Shared with the relief and bloom passes to keep lighting consistent.
+  readonly customLight={value:0}
   private geom = new THREE.InstancedBufferGeometry()
   private body:THREE.Mesh<THREE.InstancedBufferGeometry,THREE.ShaderMaterial>
   private cam=new THREE.Camera()
@@ -34,7 +47,7 @@ export class Glass {
     this.geom.setAttribute('pigment',this.pigment)
     const material=new THREE.ShaderMaterial({transparent:true,depthTest:false,depthWrite:false,
       uniforms:{...Object.fromEntries(colorNames.map(k=>[k,{value:new THREE.Vector3()}])),
-        frame:{value:new THREE.Vector2()},center:{value:new THREE.Vector2()},uTime:{value:0},uMotion:{value:0},uSpacing:{value:1},uSize:{value:1},uTwin:{value:0}},
+        frame:{value:new THREE.Vector2()},center:{value:new THREE.Vector2()},uTime:{value:0},uMotion:{value:0},uSpacing:{value:1},uSize:{value:1},uTwin:{value:0},uCustom:this.customLight},
       vertexShader:`
         attribute vec4 bounds, props;
         attribute vec3 pigment;
@@ -63,8 +76,10 @@ export class Glass {
     u.uTwin.value=twin
     u.uSpacing.value=v.spacing
     u.uSize.value=v.size/100
-    const pal=s.tracks.palette?between(s.tracks.palette,t):{a:v.palette,b:v.palette,mix:0}
-    colorNames.forEach((k,i)=>u[k].value.lerpVectors(colors[pal.a as number][i],colors[pal.b as number][i],pal.mix))
+    const pal=s.tracks.palette?between(s.tracks.palette,t):{a:s.values.palette,b:s.values.palette,mix:0}
+    const from=colors(pal.a as Palette),to=colors(pal.b as Palette)
+    this.customLight.value=(Array.isArray(pal.a)?1-pal.mix:0)+(Array.isArray(pal.b)?pal.mix:0)
+    colorNames.forEach((k,i)=>u[k].value.lerpVectors(from[i],to[i],pal.mix))
     this.geom.instanceCount=s.pieces.length
     for(let i=0;i<s.pieces.length;i++){
       const p=s.pieces[i],pp=pose(p,v,t)

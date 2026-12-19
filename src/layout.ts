@@ -4,15 +4,15 @@ import {
   DiamondPlus, X, Check, Trash2, FolderOpen, FileJson, ChevronRight, Clapperboard, Film, Images, Expand, Pencil,
   Monitor, FileDown, Save, Upload, SlidersHorizontal, Orbit, Dice5, PanelRightClose, PanelRightOpen, Move3D, Box,
   Layers3, Aperture, Keyboard, LibraryBig, ImageDown, Waves, Sun, Mouse, MousePointer2, RefreshCw, Scan, Grid2X2Plus,
-  CircleAlert, CircleCheck,LockOpen,Lock,Maximize2,Frame,Square,RectangleHorizontal,ChevronUp
+  CircleAlert, CircleCheck,LockOpen,Lock,Maximize2,Frame,Square,RectangleHorizontal,ChevronUp,ArrowLeftRight
 } from 'lucide'
-import {limits, names, palettes, type Control, type Slider, type Track} from './study.ts'
+import {limits, names, palettes, paletteColors, type Palette, type Control, type Slider, type Track} from './study.ts'
 const icons={Grid2X2,ChevronDown,CloudCheck,Undo2,Redo2,Copy,Maximize,Download,RotateCcw,Rotate3D,Minus,Plus,
   Focus,Camera,Diamond,LockKeyhole,LockKeyholeOpen,Shuffle,Play,Pause,SkipBack,SkipForward,Repeat,DiamondPlus,X,
   Check,Trash2,FolderOpen,FileJson,ChevronRight,Clapperboard,Film,Images,Expand,Pencil,Monitor,FileDown,Save,Upload,
   SlidersHorizontal,Orbit,Dice5,PanelRightClose,PanelRightOpen,Move3D,Box,Layers3,Aperture,Keyboard,LibraryBig,
   ImageDown,Waves,Sun,Mouse,MousePointer2,RefreshCw,Scan,Grid2X2Plus,CircleAlert,CircleCheck,LockOpen,Lock,Maximize2,
-  Frame,Square,RectangleHorizontal,ChevronUp}
+  Frame,Square,RectangleHorizontal,ChevronUp,ArrowLeftRight}
 type Glyph=keyof typeof icons
 export const el=<T extends HTMLElement=HTMLElement>(selector:string,parent:ParentNode=document)=>parent.querySelector<T>(selector)!
 export const all=<T extends HTMLElement=HTMLElement>(selector:string,parent:ParentNode=document)=>[...parent.querySelectorAll<T>(selector)]
@@ -38,10 +38,25 @@ function row(k:Slider) {
     <input type="range" id="${k}" min="${min}" max="${max}" step="${step}" aria-label="${names[k]}">
   </div>`
 }
-export function paletteOption(n:number) {
-  const {colors,name}=palettes[n]
+export function paletteOption(p:Palette) {
+  const colors=paletteColors(p),name=typeof p==='number'?palettes[p].name:'Custom'
   const stops=[colors[0],colors[1],colors[2],colors[5],colors[4],colors[3]]
   return `<span class="spectrum" style="background:linear-gradient(103deg,#${stops.join(',#')})"></span><span>${name}</span>`
+}
+function paletteFields(){
+  const groups=['Glass','Wave']
+  return `<div id="custom-palette" role="group" aria-label="Custom palette" hidden>
+    <span></span><span>Glass</span><span>Wave</span>
+    ${['Shadow','Base','Highlight'].map((tone,row)=>`
+      <span class="tone">${tone}</span>
+      ${groups.map((group,col)=>{
+        const label=group+' '+tone.toLowerCase()
+        return `<div class="color-field" data-stop="${col*3+row}">
+          <input type="color" aria-label="${label} color" data-tip="Choose ${label.toLowerCase()} color">
+          <input type="text" aria-label="${label} hex" maxlength="7" spellcheck="false" autocomplete="off" autocapitalize="characters">
+        </div>`
+      }).join('')}`).join('')}
+  </div>`
 }
 function mirrorIcon(three:boolean){
   const edges=three?'M5 30 24 3 43 30Z':'M4 5 24 30 44 5'
@@ -167,8 +182,13 @@ export function scaffold(){
             </div></div>
             ${row('size')}${row('refraction')}
             <div class="param" data-param="palette">
-              <div class="param-line palette-heading"><label for="palette">Palette</label>${actions('palette')}</div>
+              <div class="param-line palette-heading"><label for="palette">Palette</label>
+                <button id="customize-palette" data-tip="Start a custom palette from these colors">${icon('Pencil',13)}Customize</button>
+                <button id="swap-palette" data-tip="Swap glass and wave colors" hidden>${icon('ArrowLeftRight',14)}Swap</button>
+                ${actions('palette')}
+              </div>
               <button id="palette" aria-label="Palette" aria-haspopup="menu"><span id="selected-palette"></span>${icon('ChevronDown',15)}</button>
+              ${paletteFields()}
             </div>
           </section>
         </div>

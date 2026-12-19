@@ -22,12 +22,16 @@ export const palettes = [
   {name:'Prismatic', colors:['5e022f','ef1846','ffd0ab','251a7f','3254ef','d3e8ff']}
 ]
 export type CameraPose = {yaw: number, pitch: number, zoom: number}
-export type Values = Record<Control, number> & {camera: CameraPose}
-export type Keyframe = {time: number, value: number | CameraPose}
+// Keep preset indices stable for existing files. Custom palettes store all six
+// sRGB colors on the value itself so each keyframe owns its colors.
+export type Palette = number | string[]
+export const paletteColors = (p: Palette) => typeof p==='number' ? palettes[p].colors : p
+export type Values = Record<Slider, number> & {palette: Palette, camera: CameraPose}
+export type Keyframe = {time: number, value: Values[Track]}
 export type Study = {
   name: string, motion: 'outward'|'inward'|'duet', style: 'flat'|'relief'|'shells', seed: number,
   mirrors:2|3, triangle:number, pieces:Piece[], holdPieces:boolean,
-  values: Values, tracks: Partial<Record<Track, Keyframe[]>>, locks: Control[]
+  values: Values, tracks: Partial<Record<Track, Keyframe[]>>, locks: Control[], lastCustom?: string[]
 }
 export type Entry = {id: string, original: Study, edit: Study, time: number, playing: boolean}
 export type Library = {current: string, entries: Entry[]}
@@ -74,6 +78,18 @@ export function between(keys: Keyframe[], time: number) {
   const f=wrap(t-before.time)/(wrap(after.time-before.time)||duration)
   return {a:before.value,b:after.value,mix:f*f*(3-2*f)}
 }
+// Convert the live blend to editable sRGB swatches only when needed. The
+// renderer interpolates at full precision, even between adjacent hex values.
+export function colorsAt(study:Study,time:number) {
+  if(!study.tracks.palette)return paletteColors(study.values.palette)
+  const {a,b,mix:f}=between(study.tracks.palette,time)
+  const left=paletteColors(a as Palette),right=paletteColors(b as Palette)
+  if(!f||left===right)return left
+  return left.map((hex,i)=>[0,2,4].map(j=>{
+    const x=parseInt(hex.slice(j,j+2),16), y=parseInt(right[i].slice(j,j+2),16)
+    return Math.round(mix(x,y,f)).toString(16).padStart(2,'0')
+  }).join(''))
+}
 export function sample(study:Study, time:number):Values {
   const v=copy(study.values)
   for (const key of tracks) {
@@ -83,7 +99,10 @@ export function sample(study:Study, time:number):Values {
     if (key==='camera') {
       const x=a as CameraPose, y=b as CameraPose
       v.camera={pitch:mix(x.pitch,y.pitch,f),yaw:mix(x.yaw,y.yaw,f),zoom:mix(x.zoom,y.zoom,f)}
-    } else if(key==='palette') v.palette=(f<.5?a:b) as number
+    } else if(key==='palette') {
+      const selected=f<.5?a:b
+      v.palette=typeof selected==='number'?selected:colorsAt(study,time)
+    }
     else v[key]=mix(a as number,b as number,f)
   }
   return v
@@ -91,7 +110,7 @@ export function sample(study:Study, time:number):Values {
 export function keyAt(s:Study,key:Track,t:number) {
   return s.tracks[key]?.find(k => Math.abs(k.time-wrap(snap(t)))<.00001)
 }
-export function setKey(s:Study,key:Track,t:number,value:number|CameraPose) {
+export function setKey(s:Study,key:Track,t:number,value:Values[Track]) {
   const list=s.tracks[key]??=[]
   const existing=keyAt(s,key,t)
   if (existing) existing.value=copy(value)
@@ -107,10 +126,12 @@ export function removeKey(s:Study,key:Track,t:number) {
   if (!list.length) {
     delete s.tracks[key]
     if (key==='camera') s.values.camera=copy(found.value as CameraPose)
+    else if(key==='palette') s.values.palette=copy(found.value as Palette)
     else s.values[key]=found.value as number
   }
 }
 export function change<K extends Track>(s:Study,k:K,t:number,value:Values[K]) {
+  if(k==='palette'&&Array.isArray(value))s.lastCustom=copy(value)
   if (s.tracks[k]?.length) setKey(s,k,t,value)
   else s.values[k]=copy(value)
 }
@@ -128,9 +149,11 @@ export function parseProject(data:unknown) {
     ||typeof s.holdPieces!=='boolean'||!Array.isArray(s.pieces)||s.pieces.length>maxObjects||!s.pieces.every(validPiece)||!validNum(s.seed,0,999999999)||!Number.isInteger(s.seed)
     ||!Array.isArray(s.locks)||!s.locks.every(k=>controls.includes(k))||!s.values||!s.tracks||Array.isArray(s.tracks)
     ||typeof s.tracks!=='object'||!Object.keys(s.tracks).every(k=>tracks.includes(k as Track))) fail()
-  function valid(k:Track,x:number|CameraPose) {
-    if (k==='camera') return !!x && typeof x==='object' && validNum(x.yaw,-80,80) && validNum(x.pitch,-80,80) && validNum(x.zoom,.35,3)
-    if (k==='palette') return Number.isInteger(x)&&validNum(x,0,palettes.length-1)
+  const validColors=(x:unknown)=>Array.isArray(x)&&x.length===6&&x.every(c=>typeof c==='string'&&/^[0-9a-f]{6}$/i.test(c))
+  if(s.lastCustom!==undefined&&!validColors(s.lastCustom))fail()
+  function valid(k:Track,x:Values[Track]) {
+    if (k==='camera') return !!x && typeof x==='object' && !Array.isArray(x) && validNum(x.yaw,-80,80) && validNum(x.pitch,-80,80) && validNum(x.zoom,.35,3)
+    if (k==='palette') return validColors(x)||(Number.isInteger(x)&&validNum(x,0,palettes.length-1))
     return validNum(x,limits[k][0],limits[k][1])
   }
   for(const k of tracks) {

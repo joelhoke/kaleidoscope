@@ -1,5 +1,5 @@
 uniform vec3 uWarm,uGold,uLight,uBlue,uAqua,uIce;
-uniform float uTime,uSpacing,uMotion,uTwin;
+uniform float uTime,uSpacing,uMotion,uTwin,uCustom;
 varying vec2 local,point;
 varying vec3 info,tint;
 float sq(float x){return x*x;}
@@ -38,12 +38,14 @@ void main(){
   vec3 shadow=mix(uWarm,uBlue,cool);
   if(uMotion==0.){
     float trail=smoothstep(.10,.94,cos(wav-2.5))*(1.-crest);
-    body=mix(body,uAqua*vec3(.42,.38,1.),cool*trail*.95);
-    fire=mix(fire,uIce*vec3(.59,.73,1.),cool*trail);
+    body=mix(body,uAqua*mix(vec3(.42,.38,1.),vec3(.57),uCustom),cool*trail*.95);
+    fire=mix(fire,uIce*mix(vec3(.59,.73,1.),vec3(.77),uCustom),cool*trail);
   }
   float flash=wave(tone*37.+r*37.-t*2.);
-  body*=mix(vec3(1.,.39,.88),vec3(1.,1.28,1.37),tone);
-  fire*=mix(vec3(1.,.60,.37),vec3(1.,1.03,1.60),tone);
+  // Presets have a spectral tint. Keep the same variation in brightness
+  // for hand-picked colors without introducing additional hues.
+  body*=mix(mix(vec3(1.,.39,.88),vec3(1.,1.28,1.37),tone),vec3(.70+.50*tone),uCustom);
+  fire*=mix(mix(vec3(1.,.60,.37),vec3(1.,1.03,1.60),tone),vec3(.72+.51*tone),uCustom);
   if(info.z>.5){
     body=tint;shadow=.35*tint;fire=mix(tint,vec3(1.),.46);
   }
