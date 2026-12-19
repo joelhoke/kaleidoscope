@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import {D,maxObjects,rotate} from './chamber.ts'
-import {sample,duration,wrap,paletteColors,between,type Palette,type Study,type Values} from './study.ts'
+import {sample,duration,wrap,paletteColors,between,type Palette,type Pattern,type Values} from './study.ts'
 import glassShader from './glass.glsl?raw'
 
 const colorNames=['uWarm','uGold','uLight','uBlue','uAqua','uIce']
@@ -20,7 +20,7 @@ export function wheelAngle(v:Values,t:number){
   const phase=2*Math.PI*wrap(t)/duration
   return v.rotation*D+v.tumble*.006*(Math.sin(phase)+.24*Math.sin(phase*2))
 }
-export function pose(piece:Study['pieces'][number],v:Values,t:number){
+export function pose(piece:Pattern['pieces'][number],v:Values,t:number){
   const a=wheelAngle(v,t)
   const flow=v.tumble*.00032
   const w=Math.PI*2*wrap(t)/duration
@@ -66,14 +66,14 @@ export class Glass {
     this.body=new THREE.Mesh(this.geom,material)
     this.body.frustumCulled=false
   }
-  render(renderer:THREE.WebGLRenderer,s:Study,t:number,width=1.32,height=1.32,twin=0,centerX=.5,centerY=0){
+  render(renderer:THREE.WebGLRenderer,s:Pattern,t:number,width=1.32,height=1.32,offset=0,centerX=.5,centerY=0){
     const v=sample(s,t)
     const u=this.body.material.uniforms
     u.frame.value.set(width,height)
     u.center.value.set(centerX,centerY)
     u.uTime.value=wrap(t)*2*Math.PI/duration+v.phase*D
     u.uMotion.value=s.motion==='duet'?2:s.motion==='inward'?1:0
-    u.uTwin.value=twin
+    u.uTwin.value=(offset%360)/180
     u.uSpacing.value=v.spacing
     u.uSize.value=v.size/100
     const pal=s.tracks.palette?between(s.tracks.palette,t):{a:s.values.palette,b:s.values.palette,mix:0}

@@ -1,4 +1,5 @@
-import {initialLibrary,parseProject,project,type Library,type Study} from './study.ts'
+import {initialLibrary,parseProject,project,type Library,type Pattern,type Study} from './study.ts'
+import {composition,type Composition} from './composition.ts'
 import {gzipSync,gunzipSync,strToU8,strFromU8} from 'fflate'
 
 // Each glass wheel is shared between its saved version and any edit that
@@ -22,18 +23,30 @@ function expand(code:string){
   packed.set(raw,code)
   return JSON.parse(raw)
 }
-type StoredStudy=Omit<Study,'pieces'>&{wheel:number}
+type StoredPattern=Omit<Pattern,'pieces'>&{wheel:number}
+type StoredStudy=StoredPattern&{composition?:Omit<Composition,'frames'>&{frames:{phase?:number,pattern?:StoredPattern}[]}}
 type StoredLibrary={current:string,wheels:string[],entries:{original:StoredStudy,edit:StoredStudy,id:string,playing:boolean,time:number}[]}
 export function loadLibrary():Library {
   const raw=localStorage.getItem(store)
   if(!raw){
     const preview=localStorage.getItem('kaleidoscope.library.2')
-    if(preview)return JSON.parse(preview) as Library
+    if(preview){
+      const earlier=JSON.parse(preview) as Library
+      for(const e of earlier.entries)for(const s of [e.edit,e.original]){
+        s.composition??=composition(s.motion==='duet'?'side':'single')
+        parseProject(project(s,0))
+      }
+      return earlier
+    }
     return initialLibrary()
   }
   const data:StoredLibrary=JSON.parse(raw)
   const wheels=data.wheels.map(expand)
-  const restore=({wheel,...s}:StoredStudy):Study=>({...s,pieces:structuredClone(wheels[wheel])})
+  const unpack=({wheel,...p}:StoredPattern):Pattern=>({...p,pieces:structuredClone(wheels[wheel])})
+  const restore=({composition:c,...p}:StoredStudy):Study=>({
+    ...unpack(p),composition:c?{...c,frames:c.frames.map(({pattern,...f})=>
+      pattern?{...f,pattern:unpack(pattern)}:f)}:composition(p.motion==='duet'?'side':'single')
+  })
   const lib:Library={current:data.current,entries:data.entries.map(e=>({...e,edit:restore(e.edit),original:restore(e.original)}))}
   if(!lib.entries.length||!lib.entries.some(e=>e.id===lib.current))throw Error('Invalid library')
   const position=JSON.parse(localStorage.getItem(cursor)||'null')
@@ -53,12 +66,16 @@ export function savePosition(lib:Library){
 }
 export function saveLibrary(lib:Library){
   const wheels:string[]=[]
-  function pack({pieces,...s}:Study){
+  function packPattern({pieces,...s}:Pattern){
     const code=encodeWheel(JSON.stringify(pieces))
     let wheel=wheels.indexOf(code)
     if(wheel<0)wheel=wheels.push(code)-1
     return {...s,wheel}
   }
+  const pack=({composition:c,...p}:Study):StoredStudy=>({
+    ...packPattern(p),composition:{...c,frames:c.frames.map(({pattern,...f})=>
+      pattern?{...f,pattern:packPattern(pattern)}:f)}
+  })
   const entries=lib.entries.map(e=>({...e,original:pack(e.original),edit:pack(e.edit)}))
   localStorage.setItem(store,JSON.stringify({current:lib.current,wheels,entries}))
   savePosition(lib)

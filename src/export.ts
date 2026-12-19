@@ -108,7 +108,7 @@ export function exportDialog(context:DialogContext) {
     </div>
     <div class="export-info" id="export-info"></div>
   </div>
-  <p id="json-info" hidden>Download a versioned JSON project with your seed, motion, visual settings, camera, and keyframes. Open it from the study library on another device.</p>
+  <p id="json-info" hidden>Download a JSON project with your layout, frame sources, colors, cameras, and keyframes. Open it from the study library on another device.</p>
   <footer><button class="btn quiet" id="cancel-export">Cancel</button><button class="btn primary" id="begin-export">${icon('Download',16)}<span></span></button></footer>`,'export-dialog')
   dlg()
   const choose=(id:string,v:boolean)=>el('#'+id).setAttribute('aria-pressed',String(v))
@@ -147,7 +147,7 @@ export function exportDialog(context:DialogContext) {
   on('begin-export',async()=>{
     const base=slug(study.name)
     if(kind==='json'){
-      download(new Blob([JSON.stringify(project(study,time),null,2)],{type:'application/json'}),base+'.kaleidoscope.json')
+      download(new Blob([JSON.stringify(project(study,time))],{type:'application/json'}),base+'.kaleidoscope.json')
       close();return
     }
     request++

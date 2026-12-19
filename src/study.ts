@@ -1,3 +1,4 @@
+import {composition,validComposition,type Composition} from './composition.ts'
 import {arrange, maxObjects, validPiece, type Piece} from './chamber.ts'
 export const duration = 12
 export const names = {
@@ -28,12 +29,13 @@ export type Palette = number | string[]
 export const paletteColors = (p: Palette) => typeof p==='number' ? palettes[p].colors : p
 export type Values = Record<Slider, number> & {palette: Palette, camera: CameraPose}
 export type Keyframe = {time: number, value: Values[Track]}
-export type Study = {
+export type Pattern = {
   name: string, motion: 'outward'|'inward'|'duet', style: 'flat'|'relief'|'shells', seed: number,
   mirrors:2|3, triangle:number, pieces:Piece[], holdPieces:boolean,
   values: Values, tracks: Partial<Record<Track, Keyframe[]>>, locks: Control[], lastCustom?: string[]
 }
-export type Entry = {id: string, original: Study, edit: Study, time: number, playing: boolean}
+export type Study = Pattern & {composition:Composition}
+export type Entry = {id: string, frame?:number, original: Study, edit: Study, time: number, playing: boolean}
 export type Library = {current: string, entries: Entry[]}
 export const front = {pitch:0, yaw:0, zoom:1}
 export const clamp = (x: number, min: number, max: number) => Math.min(max, Math.max(min,x))
@@ -41,17 +43,17 @@ export const wrap = (t: number) => t - duration * Math.floor(t/duration)
 export const snap = (t: number) => Math.round(t * 60)/60
 export const copy = <T>(value: T): T => structuredClone(value)
 export function initialLibrary(): Library {
-  const first: Study = {name:'Amber Bloom',motion:'outward',style:'flat',seed:24816,mirrors:2,triangle:0,pieces:arrange(24816,12,true),holdPieces:false,
+  const first: Study = {composition:composition(),name:'Amber Bloom',motion:'outward',style:'flat',seed:24816,mirrors:2,triangle:0,pieces:arrange(24816,12,true),holdPieces:false,
     values:{symmetry:12,rotation:0,size:100,refraction:26,tumble:1,spacing:1,phase:0,depth:62,palette:0,glow:52,camera:{...front}},tracks:{},locks:[]}
   const second: Study = {...first,name:'Event Horizon',motion:'inward',seed:61305,pieces:arrange(61305,10,true),
     values:{...first.values,symmetry:10,spacing:.88,depth:73,palette:1,glow:68}}
-  const third: Study = {...first,name:'Twin Pulse',motion:'duet',seed:79503,pieces:arrange(79503,9,true),
+  const third: Study = {...first,composition:composition('side'),name:'Twin Pulse',motion:'duet',seed:79503,pieces:arrange(79503,9,true),
     values:{...first.values,symmetry:9,spacing:1.14,depth:57,palette:7,glow:58}}
   return {current:'bloom',entries:[first,second,third].map((s,i)=>({
     id:['bloom','horizon','twin'][i],original:copy(s), edit:copy(s), time:0, playing:true
   }))}
 }
-export function randomize(s: Study, seed: number) {
+export function randomize(s: Pattern, seed: number) {
   s.seed = seed
   let state = seed|0
   function next() {
@@ -80,7 +82,7 @@ export function between(keys: Keyframe[], time: number) {
 }
 // Convert the live blend to editable sRGB swatches only when needed. The
 // renderer interpolates at full precision, even between adjacent hex values.
-export function colorsAt(study:Study,time:number) {
+export function colorsAt(study:Pattern,time:number) {
   if(!study.tracks.palette)return paletteColors(study.values.palette)
   const {a,b,mix:f}=between(study.tracks.palette,time)
   const left=paletteColors(a as Palette),right=paletteColors(b as Palette)
@@ -90,7 +92,7 @@ export function colorsAt(study:Study,time:number) {
     return Math.round(mix(x,y,f)).toString(16).padStart(2,'0')
   }).join(''))
 }
-export function sample(study:Study, time:number):Values {
+export function sample(study:Pattern, time:number):Values {
   const v=copy(study.values)
   for (const key of tracks) {
     const list=study.tracks[key]
@@ -107,10 +109,10 @@ export function sample(study:Study, time:number):Values {
   }
   return v
 }
-export function keyAt(s:Study,key:Track,t:number) {
+export function keyAt(s:Pattern,key:Track,t:number) {
   return s.tracks[key]?.find(k => Math.abs(k.time-wrap(snap(t)))<.00001)
 }
-export function setKey(s:Study,key:Track,t:number,value:Values[Track]) {
+export function setKey(s:Pattern,key:Track,t:number,value:Values[Track]) {
   const list=s.tracks[key]??=[]
   const existing=keyAt(s,key,t)
   if (existing) existing.value=copy(value)
@@ -119,7 +121,7 @@ export function setKey(s:Study,key:Track,t:number,value:Values[Track]) {
     list.sort((a,b)=>a.time-b.time)
   }
 }
-export function removeKey(s:Study,key:Track,t:number) {
+export function removeKey(s:Pattern,key:Track,t:number) {
   const list=s.tracks[key], found=keyAt(s,key,t)
   if (!list || !found) return
   list.splice(list.indexOf(found),1)
@@ -130,20 +132,17 @@ export function removeKey(s:Study,key:Track,t:number) {
     else s.values[key]=found.value as number
   }
 }
-export function change<K extends Track>(s:Study,k:K,t:number,value:Values[K]) {
+export function change<K extends Track>(s:Pattern,k:K,t:number,value:Values[K]) {
   if(k==='palette'&&Array.isArray(value))s.lastCustom=copy(value)
   if (s.tracks[k]?.length) setKey(s,k,t,value)
   else s.values[k]=copy(value)
 }
 export function project(study:Study, time:number) {
-  return {format:'kaleidoscope', version:1, duration, playhead:time, study:copy(study)}
+  return {format:'kaleidoscope', version:2, duration, playhead:time, study:copy(study)}
 }
 const validNum=(v:unknown,min:number,max:number)=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max
-export function parseProject(data:unknown) {
-  const raw=data as ReturnType<typeof project>
-  const fail=():never=>{ throw Error('Choose a valid Kaleidoscope v1 project (.json).') }
-  if(raw?.format!=='kaleidoscope'||raw.version!==1||raw.duration!==duration||!validNum(raw.playhead,0,duration)) fail()
-  const s=raw.study
+const fail=():never=>{throw Error('Choose a valid Kaleidoscope project (.json).')}
+function validatePattern(s:Pattern) {
   if(!s||typeof s.name!=='string'||!s.name.trim()||s.name.length>80||!['outward','inward','duet'].includes(s.motion)
     ||!['flat','relief','shells'].includes(s.style)||![2,3].includes(s.mirrors)||![0,1,2].includes(s.triangle)
     ||typeof s.holdPieces!=='boolean'||!Array.isArray(s.pieces)||s.pieces.length>maxObjects||!s.pieces.every(validPiece)||!validNum(s.seed,0,999999999)||!Number.isInteger(s.seed)
@@ -163,5 +162,13 @@ export function parseProject(data:unknown) {
       frame&&validNum(frame.time,0,duration-1/60)&&Math.abs(frame.time-snap(frame.time))<.00001&&
       (!i||frame.time>keys[i-1].time)&&valid(k,frame.value)))) fail()
   }
-  return {study:copy(s),time:raw.playhead}
+}
+export function parseProject(data:unknown) {
+  const raw=data as ReturnType<typeof project>
+  if(raw?.format!=='kaleidoscope'||![1,2].includes(raw.version)||raw.duration!==duration||!validNum(raw.playhead,0,duration))fail()
+  validatePattern(raw.study)
+  const study=copy(raw.study)
+  if(raw.version===1&&!study.composition)study.composition=composition(study.motion==='duet'?'side':'single')
+  if(!validComposition(study.composition,validatePattern))fail()
+  return {study,time:raw.playhead}
 }

@@ -4,7 +4,7 @@ import {
   DiamondPlus, X, Check, Trash2, FolderOpen, FileJson, ChevronRight, Clapperboard, Film, Images, Expand, Pencil,
   Monitor, FileDown, Save, Upload, SlidersHorizontal, Orbit, Dice5, PanelRightClose, PanelRightOpen, Move3D, Box,
   Layers3, Aperture, Keyboard, LibraryBig, ImageDown, Waves, Sun, Mouse, MousePointer2, RefreshCw, Scan, Grid2X2Plus,
-  CircleAlert, CircleCheck,LockOpen,Lock,Maximize2,Frame,Square,RectangleHorizontal,ChevronUp,ArrowLeftRight
+  CircleAlert, CircleCheck,LockOpen,Lock,Maximize2,Frame,Square,RectangleHorizontal,ChevronUp,ArrowLeftRight,Link2,Unlink2
 } from 'lucide'
 import {limits, names, palettes, paletteColors, type Palette, type Control, type Slider, type Track} from './study.ts'
 const icons={Grid2X2,ChevronDown,CloudCheck,Undo2,Redo2,Copy,Maximize,Download,RotateCcw,Rotate3D,Minus,Plus,
@@ -12,7 +12,7 @@ const icons={Grid2X2,ChevronDown,CloudCheck,Undo2,Redo2,Copy,Maximize,Download,R
   Check,Trash2,FolderOpen,FileJson,ChevronRight,Clapperboard,Film,Images,Expand,Pencil,Monitor,FileDown,Save,Upload,
   SlidersHorizontal,Orbit,Dice5,PanelRightClose,PanelRightOpen,Move3D,Box,Layers3,Aperture,Keyboard,LibraryBig,
   ImageDown,Waves,Sun,Mouse,MousePointer2,RefreshCw,Scan,Grid2X2Plus,CircleAlert,CircleCheck,LockOpen,Lock,Maximize2,
-  Frame,Square,RectangleHorizontal,ChevronUp,ArrowLeftRight}
+  Frame,Square,RectangleHorizontal,ChevronUp,ArrowLeftRight,Link2,Unlink2}
 type Glyph=keyof typeof icons
 export const el=<T extends HTMLElement=HTMLElement>(selector:string,parent:ParentNode=document)=>parent.querySelector<T>(selector)!
 export const all=<T extends HTMLElement=HTMLElement>(selector:string,parent:ParentNode=document)=>[...parent.querySelectorAll<T>(selector)]
@@ -104,6 +104,7 @@ export function scaffold(){
   <main>
     <section id="stage" aria-label="Kaleidoscope view">
       <canvas id="art" aria-label="Animated interference study. Drag to turn the barrel or orbit in depth mode. Scroll to zoom."></canvas>
+      <div id="frame-outline" hidden aria-hidden="true"><span></span></div>
       <div id="render-error" hidden></div>
       <nav id="quick-studies" aria-label="Studies"></nav>
       <div class="stage-hint">${icon('Orbit',16)}<span id="gesture">Drag to turn</span><i></i><span>Scroll to zoom</span></div>
@@ -155,10 +156,13 @@ export function scaffold(){
     <aside id="inspector" aria-label="Study controls">
       <div class="tabs">
         <button id="optics-tab" aria-pressed="true">Optics</button>
-        <button id="motion-tab">Motion & depth</button>
+        <button id="motion-tab" aria-label="Motion & depth">Motion<span> & depth</span></button>
+        <button id="composition-tab" aria-pressed="false">Composition</button>
         <div class="flex"></div>${tool('reset','RotateCcw','Restore saved study',16)}${tool('panel-close','X','Close controls',19)}
       </div>
+      <button id="editing-frame" hidden data-tip="Choose a frame in Composition"></button>
       <div class="inspector-body">
+        <div id="composition-pane" hidden></div>
         <div id="optics-pane">
           <section class="parameters">
             <div class="style-options mirrors">

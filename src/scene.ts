@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import vertexShader from './field.glsl?raw'
 import fragmentShader from './surface.glsl?raw'
-import {sample, duration, wrap, type Study} from './study.ts'
+import {sample, duration, wrap, type Study,type Pattern} from './study.ts'
+import {framePattern,frameRects,phaseAt,type FrameRect} from './composition.ts'
 import mirrors from './mirrors.glsl?raw'
 import {Glass} from './glass.ts'
 import {triangleAngle} from './chamber.ts'
@@ -58,7 +59,7 @@ export class Instrument {
   private quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),this.finish)
   private w=0
   private h=0
-  constructor(canvas:HTMLCanvasElement,thumbnail=false) {
+  constructor(canvas:HTMLCanvasElement,private thumbnail=false) {
     this.renderer=new THREE.WebGLRenderer({canvas,alpha:false,antialias:false,preserveDrawingBuffer:true,powerPreference:'high-performance'})
     this.renderer.setClearColor(0x000000,1)
     this.cam.position.z=88
@@ -67,7 +68,6 @@ export class Instrument {
     this.detailed=new THREE.PlaneGeometry(1,1,thumbnail?160:640,thumbnail?160:512)
     this.inner=new THREE.PlaneGeometry(1,1,240,196)
     for(const t of this.cells){
-      t.setSize(thumbnail?512:2048,thumbnail?512:2048)
       t.texture.minFilter=THREE.LinearMipmapLinearFilter
       t.texture.generateMipmaps=true
     }
@@ -88,19 +88,55 @@ export class Instrument {
     if(this.w===width && this.h===height) return
     this.w=width;this.h=height
     this.renderer.setSize(width,height,false)
-    this.surface.setSize(width,height)
-    this.blurs.forEach((t,i)=>t.setSize(Math.max(1,width>>(i+1)),Math.max(1,height>>(i+1))))
   }
   draw(study:Study,time:number) {
-    const v=sample(study,time), twin=study.motion==='duet', shell=study.style==='shells'
-    const aspect=this.w/this.h
+    const c=study.composition,count=c.frames.length,R=this.renderer
+    const full={x:0,y:0,width:this.w,height:this.h}
+    // Keep the original split-lens pass for an adjoining linked pair. This
+    // also preserves Twin Pulse's framing and glow across the center seam.
+    const side=c.columns===2&&c.rows===1
+    const pair=side&&!c.gap&&c.frames.every(f=>!f.pattern)
+    const rects=pair?[full]:frameRects(c,this.w,this.h)
+    const width=Math.max(...rects.map(r=>r.width)),height=Math.max(...rects.map(r=>r.height))
+    this.surface.setSize(width,height)
+    this.blurs.forEach((t,i)=>t.setSize(Math.max(1,width>>(i+1)),Math.max(1,height>>(i+1))))
+    const cellSize=this.thumbnail||count>=9?512:count>2?1024:2048
+    this.cells[0].setSize(cellSize,cellSize)
+    if(pair)this.cells[1].setSize(cellSize,cellSize)
+    if(c.gap){
+      R.setRenderTarget(null)
+      R.setClearColor(c.background)
+      R.clear()
+      R.setClearColor(0x000000)
+    }
+    // Synchronized linked frames share a single glass, depth and bloom pass.
+    const batches=new Map<number,{index:number,outputs:FrameRect[]}>()
+    for(const [i,rect] of rects.entries()){
+      const key=c.frames[i].pattern?-i-1:phaseAt(c,i)%360
+      const prior=batches.get(key)
+      if(prior)prior.outputs.push(rect)
+      else batches.set(key,{index:i,outputs:[rect]})
+    }
+    for(const {index,outputs} of batches.values()){
+      const offsets=pair?[phaseAt(c,0),phaseAt(c,1)]:[phaseAt(c,index)]
+      this.drawPattern(framePattern(study,index),time,offsets,outputs,side,count)
+    }
+    R.setViewport(0,0,this.w,this.h)
+  }
+  private drawPattern(study:Pattern,time:number,offsets:number[],outputs:FrameRect[],side:boolean,count:number) {
+    const v=sample(study,time), twin=offsets.length===2, shell=study.style==='shells'
+    const aspect=this.surface.width/this.surface.height
     const R=this.renderer
-    for(let i=0;i<(twin?2:1);i++){
+    for(let i=0;i<offsets.length;i++){
       R.setRenderTarget(this.cells[i])
-      this.glass.render(R,study,time,1.32,1.32,i)
+      this.glass.render(R,study,time,1.32,1.32,offsets[i])
     }
     const relief=study.style==='relief'
-    const fit=.536*(twin?Math.min(1.4,aspect*.633):Math.min(1,aspect))/v.camera.zoom
+    // Fit the rosette to the shorter side of a grid cell, including narrow
+    // columns. Single views and pairs keep their original optical framing.
+    const scale=side?Math.min(1.4,aspect*(twin ? .633 : 1.266)):
+      count===1?Math.min(1,aspect):Math.max(1,1/aspect)
+    const fit=.536*scale/v.camera.zoom
     Object.assign(this.cam,{left:-fit*aspect,right:fit*aspect,top:fit,bottom:-fit})
     this.cam.updateProjectionMatrix()
     this.group.rotation.set(0,0,0)
@@ -110,7 +146,7 @@ export class Instrument {
       const mesh=this.panes[i],layer=i%4,right=i>=4
       mesh.visible=(!right||twin)&&(!layer||shell)
       if(!mesh.visible)continue
-      mesh.geometry=study.style==='flat'?this.flat:layer?this.inner:this.detailed
+      mesh.geometry=study.style==='flat'?this.flat:layer||count>=6?this.inner:this.detailed
       mesh.position.x=twin?(right?1:-1)*fit*aspect*.5:0
       mesh.rotation.set(pitch,yaw,0,'YXZ')
       const mat=mesh.material,u=mat.uniforms
@@ -148,7 +184,12 @@ export class Instrument {
     this.finish.uniforms.glow.value=v.glow*.021
     this.quad.material=this.finish
     R.setRenderTarget(null)
-    R.render(this.quad,this.cam)
+    R.autoClear=false
+    for(const rect of outputs){
+      R.setViewport(rect.x,this.h-rect.y-rect.height,rect.width,rect.height)
+      R.render(this.quad,this.cam)
+    }
+    R.autoClear=true
   }
   dispose() {
     this.panes.forEach(m=>m.material.dispose())

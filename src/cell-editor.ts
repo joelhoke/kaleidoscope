@@ -2,9 +2,9 @@ import * as THREE from 'three'
 import {arrange,boundary,factoryPiece,forms,maxObjects,rotate,type Piece} from './chamber.ts'
 import {Glass,pose,wheelAngle} from './glass.ts'
 import {el,icon} from './layout.ts'
-import {sample,clamp,copy,type Study} from './study.ts'
+import {sample,clamp,copy,type Pattern} from './study.ts'
 type Interaction = {
-  study:()=>Study, now:()=>number, begin:()=>void, update:()=>void, pause:()=>void,
+  study:()=>Pattern, now:()=>number, offset:()=>number, begin:()=>void, update:()=>void, pause:()=>void,
   menu:(b:HTMLElement,items:{text:string,fn:()=>void,active?:boolean}[])=>void,
   message:(s:string)=>void,resize:()=>void
 }
@@ -178,6 +178,7 @@ export class CellEditor {
     if(!open)this.selected=-1
     this.sync();this.ctx.resize();this.draw()
   }
+  clearSelection(){this.selected=-1;this.drag=null;this.panStart=null}
   sync(){
     const piece=this.piece
     el('#piece-tools').hidden=!piece;el('#no-piece').hidden=!!piece
@@ -197,7 +198,7 @@ export class CellEditor {
     const width=Math.round(r.width*scale),height=Math.round(r.height*scale)
     if(this.canvas.width!==width||this.canvas.height!==height)this.renderer.setSize(width,height,false)
     this.width=this.viewWidth;this.height=this.width*r.height/r.width
-    this.glass.render(this.renderer,s,t,this.width,this.height,0,this.pan.x,this.pan.y)
+    this.glass.render(this.renderer,s,t,this.width,this.height,this.ctx.offset(),this.pan.x,this.pan.y)
     const project=(p:{x:number,y:number})=>[(.5+(p.x-this.pan.x)/this.width)*r.width,(.5-(p.y-this.pan.y)/this.height)*r.height]
     const points=boundary(v.symmetry,s.mirrors===3,s.triangle).map(project)
     const path='M'+points[1].join(' ')+' L'+points[0].join(' ')+' L'+points[2].join(' ')

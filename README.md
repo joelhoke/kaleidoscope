@@ -27,6 +27,18 @@ Start with **Amber Bloom** for an outward color wave, **Event Horizon** for a co
 4. **Animate a change.** Scrub the timeline, click the diamond beside a control, then move to another time and adjust its value. The next keyframe is added automatically. The camera can be keyed the same way. Click a filled diamond to remove that keyframe.
 5. **Inspect the depth.** Under **Motion & depth**, choose sculpted relief or volumetric shells and drag to orbit. Both modes use the same reflected field as the optical view.
 
+## Compose multiple frames
+
+Choose **Composition** to arrange any motion as a single frame, side-by-side pair, stack, triptych, 2 × 2, or 3 × 3. **Custom grid** supports one to six rows and columns, up to 36 frames. **Spacing** adds equal gutters and an outer margin in the selected background color.
+
+![Three different studies arranged in a triptych with spacing, frame sources, and phase controls visible](docs/composition.jpg)
+
+Select a frame on the canvas or the numbered grid. Linked frames share the same glass, palette, camera, and keyframes. **Sync** sets all wave offsets to zero. **Stagger** distributes them around the cycle. Use **Phase offset** to adjust just the selected frame. For the Twin Pulse effect, use **Side by side**, **Stagger**, and the **Pulse** motion.
+
+To edit a frame independently, click the unlink icon or choose a saved study under **Frame source**. The editor copies the study’s first pattern into the frame. An amber dot marks each independent frame. Changes stay in this composition, even if you later edit or delete the source study. Choose **Shared pattern** to link the frame again. Undo restores a replaced source or a larger layout.
+
+Project JSON v2 includes every frame and its animation. Earlier projects open with their original single or Twin Pulse layout.
+
 ## Choose your colors
 
 In **Optics**, click **Customize** beside **Palette** to copy the current preset. Click a swatch or enter a three- or six-digit hex code to set the shadow, base, and highlight for the glass and the traveling wave. Custom colors use neutral lighting. **Swap** exchanges the two columns.

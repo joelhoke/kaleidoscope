@@ -3,11 +3,14 @@ import {angle} from './chamber.ts'
 import './styles.css'
 import './styles-extra.css'
 import './optics.css'
+import './composition.css'
+import {composition,frameAt,framePattern,frameRects,layouts,phaseAt,snapshot} from './composition.ts'
+import {compositionPanel} from './composition-panel.ts'
 import {Instrument} from './scene.ts'
 import {all, el, escapeText, icon, paletteOption, scaffold, tool} from './layout.ts'
 import {loadLibrary,saveLibrary,savePosition} from './storage.ts'
 import {change, clamp, colorsAt, controls, copy, duration, front, initialLibrary, keyAt, limits, names, palettes, parseProject, randomize, removeKey, sample, setKey, snap, tracks, wrap,
-  type CameraPose, type Entry, type Library, type Slider, type Study, type Track, type Values} from './study.ts'
+  type CameraPose, type Entry, type Library, type Pattern, type Slider, type Study, type Track, type Values} from './study.ts'
 import {exportDialog} from './export.ts'
 import {paletteEditor} from './palette-editor.ts'
 
@@ -21,16 +24,20 @@ const modal=el<HTMLDialogElement>('#modal'),popover=el('#popover'),tooltip=el('#
 let lib:Library,storageError=false
 try {lib=loadLibrary()} catch {lib=initialLibrary();storageError=true}
 const current=()=>lib.entries.find(e=>e.id===lib.current)!
-let entry=current(),study=entry.edit,time=entry.time,playing=entry.playing
+let entry=current(),time=entry.time,playing=entry.playing
+const root=()=>entry.edit
+const selected=()=>entry.frame??0
+let study:Pattern=framePattern(root(),root().composition.frames[selected()]?selected():0)
 let loop=true,speed=1,live=false,dirty=true,modalPaused=false,exporting=false
 let prevTick=performance.now(),lastSave=0,saveTimer=0,toastTimer=0,tipTimer=0,liveTimer=0
 let scene:Instrument,thumbScene:Instrument,cell:CellEditor
 let orbitMode=study.style!=='flat'
 const thumbs=new Map<string,string>()
 const thumbCanvas=document.createElement('canvas')
-let past:Study[]=[],future:Study[]=[]
+type Revision={study:Study,frame:number}
+let past:Revision[]=[],future:Revision[]=[]
 const triangles=['60° · 60° · 60°','45° · 45° · 90°','30° · 60° · 90°']
-const motionLabel={outward:'Outward wave',inward:'Contracting ring',duet:'Twin pulse'}
+const motionLabel={outward:'Outward wave',inward:'Contracting ring',duet:'Pulse'}
 function message(s:string,ms=2500){
   toast.hidden=false;toast.textContent=s;clearTimeout(toastTimer)
   toastTimer=window.setTimeout(()=>toast.hidden=true,ms)
@@ -109,7 +116,7 @@ function confirmAction(title:string,detail:string,action:string,fn:()=>void){
 }
 function save(){
   clearTimeout(saveTimer)
-  entry.edit=study;entry.time=time;entry.playing=playing
+  entry.time=time;entry.playing=playing
   lastSave=performance.now()
   try{
     if(storageError)throw Error()
@@ -122,12 +129,14 @@ function save(){
   }
 }
 function schedule(){
-  entry.edit=study;entry.time=time;entry.playing=playing
+  entry.time=time;entry.playing=playing
   clearTimeout(saveTimer)
   saveTimer=window.setTimeout(save,180)
 }
 function push(){
-  past.push(copy(study));if(past.length>80)past.shift()
+  past.push({study:copy(root()),frame:selected()})
+  const patterns=1+root().composition.frames.filter(f=>f.pattern).length
+  while(past.length>Math.max(5,Math.floor(80/patterns)))past.shift()
   future=[]
   historyState()
 }
@@ -137,7 +146,9 @@ function historyState(){
 function undo(reverse=false){
   const from=reverse?future:past,to=reverse?past:future
   if(!from.length)return
-  to.push(copy(study));study=from.pop()!
+  to.push({study:copy(root()),frame:selected()})
+  const before=from.pop()!
+  entry.edit=before.study;entry.frame=before.frame
   refresh();schedule()
 }
 on('undo',()=>undo());on('redo',()=>undo(true))
@@ -148,7 +159,7 @@ function thumb(s:Study,force=false){
   if(!scene)return ''
   if(!thumbScene){thumbScene=new Instrument(thumbCanvas,true);thumbScene.size(180,180)}
   const pose=copy(s)
-  if(pose.motion==='duet') pose.values.camera.zoom*=1.015
+  if(pose.composition.layout==='side')pose.values.camera.zoom*=1.015
   thumbScene.draw(pose,pose.motion==='outward'?2.65:0)
   const url=thumbCanvas.toDataURL('image/webp',.91)
   if(thumbs.size>32)thumbs.clear()
@@ -171,29 +182,30 @@ function go(to:Entry,force=false){
   if(cell?.editing)cell.toggle(false)
   if(!force)save()
   closeMenu();hideTip()
-  lib.current=to.id;entry=to;study=to.edit
+  lib.current=to.id;entry=to;focusPattern()
   time=live?0:to.time;playing=live||to.playing;orbitMode=study.style!=='flat';prevTick=performance.now()
   past=[];future=[]
   refresh();renderQuick();save()
   if(live)showLive()
 }
-function addStudy(s:Study,t=0,play=true){
+function addStudy(s:Study,t=0,play=true,frame=0){
   save()
-  const to={id:crypto.randomUUID(),original:copy(s),edit:copy(s),time:t,playing:play}
+  const to={id:crypto.randomUUID(),original:copy(s),edit:copy(s),time:t,playing:play,frame}
   lib.entries.push(to);go(to)
 }
 function saveAs(){
-  askText('Save as new study','Study name',(study.name+' variation').slice(0,80),'Save study',name=>{
-    const s=copy(study);s.name=name
-    entry.edit=study=copy(entry.original)
-    addStudy(s,time,playing)
+  askText('Save as new study','Study name',(root().name+' variation').slice(0,80),'Save study',name=>{
+    const s=copy(root());s.name=name
+    const frame=selected()
+    entry.edit=copy(entry.original);entry.frame=0
+    addStudy(s,time,playing,frame)
     message('Saved “'+name+'” in this browser')
-  },'Your current settings, camera, and keyframes will be saved together. The source study will return to its saved version.')
+  },'Your layout, patterns, cameras, and keyframes will be saved together. The source study will return to its saved version.')
 }
 function newStudy(){
   const presets=initialLibrary().entries
-  dialog('New study',`<p>Choose a starting motion.</p><div class="templates">${presets.map(p=>
-    `<button type="button" class="template"><img src="${thumb(p.edit)}" alt=""><span>${motionLabel[p.edit.motion]}</span></button>`).join('')}</div>
+  dialog('New study',`<p>Choose a starting study.</p><div class="templates">${presets.map(p=>
+    `<button type="button" class="template"><img src="${thumb(p.edit)}" alt=""><span>${p.edit.name}</span></button>`).join('')}</div>
     <footer><button id="empty" class="btn quiet">${icon('Plus',16)}Start empty</button><div class="flex"></div><button id="import-new" class="btn">${icon('FolderOpen')}Import project</button></footer>`,'library')
   all('.template',modal).forEach((b,i)=>b.onclick=()=>askText('New study','Study name','Untitled study','Create study',name=>{
     addStudy({...copy(presets[i].edit),name})
@@ -205,11 +217,45 @@ function newStudy(){
   }))
   on('import-new',()=>input('file-input').click())
 }
+function layoutSummary(s:Study){
+  const c=s.composition
+  if(c.frames.length===1){
+    const p=framePattern(s,0)
+    return motionLabel[p.motion]+' · '+(p.mirrors===3?'Three mirrors':'Two mirrors')
+  }
+  return layouts[c.layout].name+' · '+c.frames.length+' frames'
+}
+function chooseSource(){
+  const index=selected()
+  const sources=lib.entries.map(e=>{
+    const first=framePattern(e.edit,0)
+    return {name:e.edit.name,first,preview:{...snapshot(first),composition:composition()}}
+  })
+  dialog('Frame '+(index+1)+' source',`<p class="library-summary">Link this frame to the shared pattern or copy the first frame of a study. Copies stay independent of the library.</p>
+    <div class="library-list">
+      <div class="library-row"><button class="open-entry" id="use-shared"><span class="mini">${icon('Link2',20)}</span>
+        <span class="entry-name"><strong>Shared pattern</strong><small>Edits affect all linked frames</small></span></button></div>
+      ${sources.map(({name,first,preview})=>`<div class="library-row"><button class="open-entry copy-source">
+        <img class="mini" src="${thumb(preview)}" alt=""><span class="entry-name"><strong class="ellip">${escapeText(name)}</strong>
+        <small>${motionLabel[first.motion]} · ${first.mirrors===3?'Three mirrors':'Two mirrors'}</small></span>${icon('Copy',16)}</button></div>`).join('')}
+    </div>`,'library source-dialog')
+  on('use-shared',()=>{
+    modal.close()
+    const f=root().composition.frames[index]
+    if(f.pattern){push();delete f.pattern;refresh();schedule()}
+  })
+  all('.copy-source',modal).forEach((b,i)=>b.onclick=()=>{
+    const {first,name}=sources[i]
+    push();modal.close()
+    root().composition.frames[index].pattern={...snapshot(first),name}
+    refresh();schedule()
+  })
+}
 function library(){
   save()
   dialog('Study library',`<div class="library-summary">${lib.entries.length} studies saved in this browser</div><div class="library-list">${lib.entries.map((e,i)=>
     `<div class="library-row ${entry===e?'active':''}"><button class="open-entry"><img class="mini" src="${thumb(e.edit)}" alt="">
-      <span class="entry-name"><strong class="ellip">${escapeText(e.edit.name)}</strong><small>${motionLabel[e.edit.motion]} · ${e.edit.mirrors===3?'Three mirrors':'Two mirrors'}${changed(e)?' · Edited':''}</small></span>
+      <span class="entry-name"><strong class="ellip">${escapeText(e.edit.name)}</strong><small>${layoutSummary(e.edit)}${changed(e)?' · Edited':''}</small></span>
       ${entry===e?icon('Check',17):''}</button>${tool('rename-'+i,'Pencil','Rename study',15)}
       ${i>2?tool('delete-'+i,'Trash2','Delete study',15):''}</div>`).join('')}</div>
     <footer class="lib-footer"><button id="import" class="btn quiet">${icon('FolderOpen',16)}Import project</button><div class="flex"></div>
@@ -220,7 +266,7 @@ function library(){
     b.onclick=()=>go(e)
     on('rename-'+i,()=>askText('Rename study','Study name',e.edit.name,'Rename',name=>{
       e.edit.name=e.original.name=name
-      if(e===entry)past.concat(future).forEach(s=>s.name=name)
+      if(e===entry)past.concat(future).forEach(s=>s.study.name=name)
       save();refresh();renderQuick()
     }))
     if(i>2)on('delete-'+i,()=>confirmAction('Delete study?','“'+escapeText(e.edit.name)+'” and its keyframes will be removed from this browser.','Delete',()=>{
@@ -230,29 +276,29 @@ function library(){
     }))
   })
   on('import',()=>input('file-input').click());on('new-study',newStudy)
-  if(changed(entry)) on('commit',()=>{entry.original=copy(study);save();modal.close();renderQuick();message('Saved changes to “'+study.name+'”')})
+  if(changed(entry)) on('commit',()=>{entry.original=copy(root());save();modal.close();renderQuick();message('Saved changes to “' +root().name+'”')})
 }
 input('file-input').onchange=async()=>{
   const file=input('file-input').files?.[0]
   if(!file)return
   input('file-input').value=''
   try {
-    if(file.size>2_000_000)throw Error('Project file is too large.')
+    if(file.size>32_000_000)throw Error('Project file is too large.')
     const imported=parseProject(JSON.parse(await file.text()))
     addStudy(imported.study,imported.time,false);message('Project imported as a new study')
   }catch{
-    dialog('Import failed','<p>Choose a valid Kaleidoscope v1 JSON file. Your studies are unchanged.</p><footer><button class="btn primary" id="retry">Choose file</button></footer>')
+    dialog('Import failed','<p>Choose a valid Kaleidoscope v1 or v2 JSON file. Your studies are unchanged.</p><footer><button class="btn primary" id="retry">Choose file</button></footer>')
     on('retry',()=>input('file-input').click())
   }
 }
 on('library',library);on('save-as',saveAs)
 on('reset',()=>{
-  if(!changed(entry)&&JSON.stringify(study)===JSON.stringify(entry.original)){seek(0);return}
-  push();study=copy(entry.original);time=0;refresh();renderQuick();save();message('Restored saved study')
+  if(!changed(entry)){seek(0);return}
+  push();entry.edit=copy(entry.original);entry.frame=0;time=0;refresh();renderQuick();save();message('Restored saved study')
 })
 on('export',()=>{
   save()
-  exportDialog({study:copy(study),time,dialog,modal,on,close:()=>modal.close(),busy:b=>{exporting=b},message})
+  exportDialog({study:copy(root()),time,dialog,modal,on,close:()=>modal.close(),busy:b=>{exporting=b},message})
 })
 function format(k:Slider,n:number) {
   return k==='spacing'?n.toFixed(2)+'×':k==='phase'||k==='rotation'?Math.round(n)+'°':k==='symmetry'?String(Math.round(n)):Math.round(n)+'%'
@@ -289,10 +335,48 @@ function keyStates(){
     tip(node,(active?'Remove ':'Add ')+names[k].toLowerCase()+' keyframe')
   }
 }
+function focusPattern(){
+  const frames=root().composition.frames
+  if(!frames[selected()])entry.frame=0
+  const next=framePattern(root(),selected())
+  if(study!==next){
+    study=next;orbitMode=study.style!=='flat'
+    cell?.clearSelection()
+  }
+}
+function selectFrame(index:number){
+  if(selected()===index)return
+  entry.frame=index
+  refresh();schedule()
+}
+function targetFrame(event:MouseEvent){
+  const r=art.getBoundingClientRect()
+  const frames=frameRects(root().composition,art.width,art.height)
+  const i=frameAt(frames,(event.clientX-r.left)*art.width/r.width,(event.clientY-r.top)*art.height/r.height)
+  if(i<0)return false
+  selectFrame(i)
+  return true
+}
+function outline(){
+  const node=el('#frame-outline'),c=root().composition
+  node.hidden=el('#composition-pane').hidden||c.frames.length===1
+  if(node.hidden)return
+  const r=frameRects(c,art.width,art.height)[selected()]
+  const x=(value:number)=>value/art.width*100+'%',y=(value:number)=>value/art.height*100+'%'
+  Object.assign(node.style,{left:x(r.x),top:y(r.y),width:x(r.width),height:y(r.height)})
+  el('span',node).textContent=String(selected()+1)
+}
+const syncComposition=compositionPanel({
+  root,index:selected,select:selectFrame,begin:push,chooseSource,message,
+  update:()=>{dirty=true;outline();schedule()},
+  refresh:()=>{refresh();schedule()}
+})
 function refresh(){
   dirty=true
-  entry.edit=study
-  el('#title').textContent=study.name
+  focusPattern()
+  syncComposition()
+  outline()
+  el('#title').textContent=root().name
   input('seed').value=String(study.seed)
   pressed('two',study.mirrors===2);pressed('three',study.mirrors===3)
   el('[data-param="symmetry"]').hidden=study.mirrors===3
@@ -378,12 +462,16 @@ on('palette',()=>{
     else el('#custom-palette').scrollIntoView({block:'nearest'})
   }}],button('palette').offsetWidth)
 })
-function tab(motion:boolean){
-  pressed('motion-tab',motion);pressed('optics-tab',!motion)
-  el('#motion-pane').hidden=!motion;el('#optics-pane').hidden=motion
+function tab(motion:boolean,composition=false){
+  pressed('composition-tab',composition)
+  el('#composition-pane').hidden=!composition
+  pressed('motion-tab',motion);pressed('optics-tab',!motion&&!composition)
+  el('#motion-pane').hidden=!motion;el('#optics-pane').hidden=motion||composition
+  syncComposition();outline()
   el('.inspector-body').scrollTop=0
   dirty=true
 }
+on('composition-tab',()=>tab(false,true));on('editing-frame',()=>tab(false,true))
 on('motion-tab',()=>tab(true));on('optics-tab',()=>tab(false))
 for(const n of [2,3] as const)on(n===2?'two':'three',()=>{
   if(study.mirrors===n)return
@@ -490,6 +578,7 @@ on('orbit',()=>{
 let orbit:{x:number,y:number,camera:CameraPose,moved:boolean,rotation:number,orbit:boolean}|null=null
 art.onpointerdown=e=>{
   if(live||e.button!==0)return
+  if(!targetFrame(e))return
   art.setPointerCapture(e.pointerId)
   const v=sample(study,time)
   orbit={x:e.clientX,y:e.clientY,camera:v.camera,rotation:v.rotation,orbit:orbitMode,moved:false}
@@ -521,6 +610,7 @@ function zoom(factor:number,fromWheel=false){
 art.addEventListener('wheel',e=>{
   if(live)return
   e.preventDefault()
+  if(!targetFrame(e))return
   zoom(Math.exp(clamp(-e.deltaY*.0016,-.3,.3)),true)
 },{passive:false})
 function home(){
@@ -533,11 +623,12 @@ function resize(){
   const rect=stage.getBoundingClientRect()
   const scale=Math.min(devicePixelRatio,2,2048/Math.max(rect.width,rect.height))
   scene.size(Math.max(1,Math.round(rect.width*scale)),Math.max(1,Math.round(rect.height*scale)))
+  outline()
   dirty=true
 }
 function showLive(){
   clearTimeout(liveTimer)
-  el('#live-info').innerHTML=`<strong>${escapeText(study.name)}</strong><span>← → &nbsp; Switch study &nbsp; · &nbsp; Space &nbsp; Play / pause &nbsp; · &nbsp; Esc &nbsp; Exit</span>`
+  el('#live-info').innerHTML=`<strong>${escapeText(root().name)}</strong><span>← → &nbsp; Switch study &nbsp; · &nbsp; Space &nbsp; Play / pause &nbsp; · &nbsp; Esc &nbsp; Exit</span>`
   stage.classList.add('live-controls')
   liveTimer=window.setTimeout(()=>stage.classList.remove('live-controls'),2600)
 }
@@ -626,7 +717,7 @@ function frame(now:number) {
       dirty=true
     }
     if(dirty&&scene){
-      scene.draw(study,time)
+      scene.draw(root(),time)
       if(!live){timeline();cell?.draw()}
       dirty=false
     }
@@ -647,8 +738,8 @@ art.addEventListener('webglcontextlost',e=>{
 art.addEventListener('webglcontextrestored',()=>{el('#render-error').hidden=true;dirty=true})
 try{
   scene=new Instrument(art)
-  cell=new CellEditor({study:()=>study,now:()=>time,begin:push,update:()=>{dirty=true;schedule()},pause:()=>seek(time),menu,message,resize})
-  resize();scene.draw(study,time)
+  cell=new CellEditor({study:()=>study,now:()=>time,offset:()=>phaseAt(root().composition,selected()),begin:push,update:()=>{dirty=true;schedule()},pause:()=>seek(time),menu,message,resize})
+  resize();scene.draw(root(),time)
   new ResizeObserver(resize).observe(stage)
 }catch(e){
   console.error(e)
