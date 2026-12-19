@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.sites-runtime/
+.DS_Store
+*.local
+test-results/
+.openai/
+.env
+.env.*
+*.kaleidoscope.json
