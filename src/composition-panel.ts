@@ -39,7 +39,7 @@ export function compositionPanel(a:Actions){
         </button>`).join('')}</div>
       <div id="grid-dimensions" hidden>${dimension('columns','Columns')}${dimension('rows','Rows')}</div>
       ${slider('frame-gap','Spacing',20,'%')}
-      <div class="param-line param"><label for="frame-background">Background</label>
+      <div class="param-line param"><label for="frame-background" data-tip="Color the gaps between glass pieces and frames">Background</label>
         <div class="color-field"><input id="frame-background" type="color" aria-label="Background color">
           <input id="background-hex" type="text" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Background hex"></div></div>
     </section>

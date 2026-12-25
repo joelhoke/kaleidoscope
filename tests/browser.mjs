@@ -78,6 +78,42 @@ async function checkCustomPalette(p){
  await click(p,'reset')
 }
 const selectFrame=(p,n)=>p.locator('[data-frame="'+(n-1)+'"]').click()
+async function checkBackground(p){
+ // Only sample the interior so a new border can't satisfy this check.
+ const peachFraction=async(id,tolerance=0)=>{
+   await settle(p)
+   return p.locator('#'+id).evaluate((art,tolerance)=>{
+     const box=document.createElement('canvas'),ctx=box.getContext('2d')
+     box.width=box.height=128
+     ctx.drawImage(art,art.width/4,art.height/4,art.width/2,art.height/2,0,0,128,128)
+     const pixels=ctx.getImageData(0,0,128,128).data
+     let count=0
+     for(let i=0;i<pixels.length;i+=4){
+       if(Math.max(255-pixels[i],Math.abs(197-pixels[i+1]),Math.abs(171-pixels[i+2]))<=tolerance)count++
+     }
+     return count/(128*128)
+   },tolerance)
+ }
+ await click(p,'composition-tab')
+ const original=await canvas(p)
+ await fill(p,'background-hex','#FFC5AB')
+ assert.equal(await p.inputValue('#frame-gap'),'0')
+ const covered=await peachFraction('art',24)
+ assert(covered>.1&&covered<.8,'peach shows between visible glass pieces at zero spacing')
+ await click(p,'undo');assert(original.equals(await canvas(p)))
+ await p.fill('#frame-background','#ffc5ab')
+ assert.equal(await peachFraction('art',24),covered,'picker and hex input agree')
+ await click(p,'optics-tab');await click(p,'open-editor')
+ await click(p,'fill');await p.getByRole('menuitem',{name:'Clear chamber',exact:true}).click()
+ assert.equal(await peachFraction('source'),1,'chamber uses the same background')
+ await click(p,'done-editor');await click(p,'motion-tab')
+ for(const mode of ['flat','relief','shells']){
+   await click(p,mode)
+   assert.equal(await peachFraction('art'),1,mode+' shows exact background RGB with no glass')
+ }
+ await click(p,'reset');await click(p,'optics-tab')
+ console.log('Background between pieces at zero spacing, undo, chamber and all depth styles passed')
+}
 async function framePixels(p){
  await settle(p)
  return p.locator('#art').evaluate(art=>{
@@ -226,6 +262,7 @@ async function verify(){
  assert.deepEqual(size,[1080,1080])
  const first=await canvas(p)
  await checkCustomPalette(p)
+ await checkBackground(p)
  await checkComposition(p)
  assert(first.equals(await canvas(p)),'reset restores built-in palette')
  await seek(p,12)

@@ -4,7 +4,8 @@ import {Glass,pose,wheelAngle} from './glass.ts'
 import {el,icon} from './layout.ts'
 import {sample,clamp,copy,type Pattern} from './study.ts'
 type Interaction = {
-  study:()=>Pattern, now:()=>number, offset:()=>number, begin:()=>void, update:()=>void, pause:()=>void,
+  study:()=>Pattern, now:()=>number, offset:()=>number, background:()=>string,
+  begin:()=>void, update:()=>void, pause:()=>void,
   menu:(b:HTMLElement,items:{text:string,fn:()=>void,active?:boolean}[])=>void,
   message:(s:string)=>void,resize:()=>void
 }
@@ -26,7 +27,6 @@ export class CellEditor {
   constructor(ctx:Interaction) {
     this.ctx=ctx
     this.renderer=new THREE.WebGLRenderer({canvas:this.canvas,alpha:false,preserveDrawingBuffer:true,antialias:true})
-    this.renderer.setClearColor(0x09090b)
     const on=(id:string,fn:()=>void)=>{el('#'+id).onclick=fn}
     const input=(id:string)=>el<HTMLInputElement>('#'+id)
     on('open-editor',()=>this.toggle(!this.editing))
@@ -198,6 +198,8 @@ export class CellEditor {
     const width=Math.round(r.width*scale),height=Math.round(r.height*scale)
     if(this.canvas.width!==width||this.canvas.height!==height)this.renderer.setSize(width,height,false)
     this.width=this.viewWidth;this.height=this.width*r.height/r.width
+    const background=this.ctx.background()
+    this.renderer.setClearColor(background==='#000000'?0x09090b:background)
     this.glass.render(this.renderer,s,t,this.width,this.height,this.ctx.offset(),this.pan.x,this.pan.y)
     const project=(p:{x:number,y:number})=>[(.5+(p.x-this.pan.x)/this.width)*r.width,(.5-(p.y-this.pan.y)/this.height)*r.height]
     const points=boundary(v.symmetry,s.mirrors===3,s.triangle).map(project)

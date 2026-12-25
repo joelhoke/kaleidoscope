@@ -24,15 +24,21 @@ void main(){
 const finishShader = `
 uniform sampler2D src, blur1, blur2, blur3, blur4, blur5;
 uniform float glow,uCustom;
+uniform vec3 uBackground;
 varying vec2 st;
 void main(){
-  vec3 c=texture2D(src,st).rgb;
+  vec4 glass=texture2D(src,st);
+  vec3 c=glass.rgb;
   vec3 a=texture2D(blur1,st).rgb, b=texture2D(blur2,st).rgb;
   vec3 d=texture2D(blur3,st).rgb,e=texture2D(blur4,st).rgb,f=texture2D(blur5,st).rgb;
   vec3 halo=(a*.28+b*.20+d*.17+e*.13+f*.15);
   c=mix(c,a,.034*glow);
   c+=halo*halo*glow*.66 + halo*.24*glow+f*f*.17*glow;
-  c+=mix(vec3(.016,.016,.020),vec3(.016),uCustom);
+  vec3 ambient=mix(vec3(.016,.016,.020),vec3(.016),uCustom);
+  // Composite once behind the glass, attenuating glow over bright colors.
+  vec3 backing=uBackground*(1.-glass.a);
+  vec3 bloom=c-glass.rgb;
+  c+=ambient*glass.a+backing*(1.-bloom);
   gl_FragColor=vec4(clamp(c,0.,1.),1.);
 }`
 function target() {
@@ -51,17 +57,18 @@ export class Instrument {
   private group=new THREE.Group()
   private panes:THREE.Mesh<THREE.PlaneGeometry,THREE.ShaderMaterial>[]=[]
   private surface=target()
+  private background=new THREE.Color()
   private blurs=Array.from({length:5},target)
   private blur=new THREE.ShaderMaterial({vertexShader:quadVertex,fragmentShader:blurShader,
     uniforms:{source:{value:null},stepSize:{value:new THREE.Vector2()}},depthTest:false,depthWrite:false})
   private finish=new THREE.ShaderMaterial({vertexShader:quadVertex,fragmentShader:finishShader,
-    uniforms:{src:{value:this.surface.texture},glow:{value:1},uCustom:this.glass.customLight,...Object.fromEntries(this.blurs.map((t,i)=>['blur'+(i+1),{value:t.texture}]))},depthTest:false,depthWrite:false})
+    uniforms:{src:{value:this.surface.texture},glow:{value:1},uCustom:this.glass.customLight,uBackground:{value:this.background},
+      ...Object.fromEntries(this.blurs.map((t,i)=>['blur'+(i+1),{value:t.texture}]))},depthTest:false,depthWrite:false})
   private quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),this.finish)
   private w=0
   private h=0
   constructor(canvas:HTMLCanvasElement,private thumbnail=false) {
     this.renderer=new THREE.WebGLRenderer({canvas,alpha:false,antialias:false,preserveDrawingBuffer:true,powerPreference:'high-performance'})
-    this.renderer.setClearColor(0x000000,1)
     this.cam.position.z=88
     this.surface.depthBuffer=true
     this.scene.add(this.group)
@@ -75,6 +82,9 @@ export class Instrument {
       const mat=new THREE.ShaderMaterial({vertexShader:mirrors+vertexShader,fragmentShader:mirrors+fragmentShader,
         uniforms:{...Object.fromEntries('uTime uN uThree uTriangle uRipple uGuide uDepth uShell uLayer uTwin uDuet uScale uRelief'.split(' ').map(k=>[k,{value:0}])),
           uCustom:this.glass.customLight,uCell:{value:this.cells[i>=4?1:0].texture},uRange:{value:new THREE.Vector2()}},
+        // Shells add their light but accumulate coverage with source-over.
+        blendSrc:THREE.OneFactor,blendDst:THREE.OneFactor,
+        blendSrcAlpha:THREE.OneFactor,blendDstAlpha:THREE.OneMinusSrcAlphaFactor,
         side:THREE.DoubleSide,forceSinglePass:true})
       const mesh=new THREE.Mesh(this.flat,mat)
       mesh.frustumCulled=false
@@ -91,6 +101,8 @@ export class Instrument {
   }
   draw(study:Study,time:number) {
     const c=study.composition,count=c.frames.length,R=this.renderer
+    // The finish pass works in the same display RGB values as the palette.
+    this.background.setHex(parseInt(c.background.slice(1),16),THREE.LinearSRGBColorSpace)
     const full={x:0,y:0,width:this.w,height:this.h}
     // Keep the original split-lens pass for an adjoining linked pair. This
     // also preserves Twin Pulse's framing and glow across the center seam.
@@ -105,10 +117,12 @@ export class Instrument {
     if(pair)this.cells[1].setSize(cellSize,cellSize)
     if(c.gap){
       R.setRenderTarget(null)
-      R.setClearColor(c.background)
+      R.setClearColor(c.background,1)
       R.clear()
-      R.setClearColor(0x000000)
     }
+    // Preserve the original opaque black base and its ambient lighting.
+    // For other colors, carry glass coverage through the mirrors and shells.
+    R.setClearColor(0x000000,c.background==='#000000'?1:0)
     // Synchronized linked frames share a single glass, depth and bloom pass.
     const batches=new Map<number,{index:number,outputs:FrameRect[]}>()
     for(const [i,rect] of rects.entries()){
@@ -150,7 +164,7 @@ export class Instrument {
       mesh.position.x=twin?(right?1:-1)*fit*aspect*.5:0
       mesh.rotation.set(pitch,yaw,0,'YXZ')
       const mat=mesh.material,u=mat.uniforms
-      mat.blending=shell?THREE.AdditiveBlending:THREE.NoBlending
+      mat.blending=shell?THREE.CustomBlending:THREE.NoBlending
       mat.transparent=shell
       mat.depthWrite=mat.depthTest=!shell
       const w=2*fit*aspect/(twin?2:1),h=2*fit

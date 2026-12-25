@@ -25,8 +25,9 @@ vec3 traceRay(vec2 pt,float n){
   float rib=dot(vec2(q.x,-abs(q.y)),vec2(sin(w*.5),cos(w*.5)));
   return vec3(q,min(dist,rib));
 }
-vec4 readGlass(vec2 pt,float n) {
+vec4 readGlass(vec2 pt,float n,out float seam) {
   vec3 ray=traceRay(pt,n);
+  seam=ray.z;
   vec2 q=ray.xy;
   float r=length(q);
   float a=atan(q.y,q.x)*n;
@@ -39,13 +40,18 @@ vec4 readGlass(vec2 pt,float n) {
   q.x=1.-abs(mod(q.x,2.)-1.);
   if(uThree<.5)q.y=.32-abs(mod(q.y+.32,1.28)-.64);
   vec2 uv=(q-vec2(.5,0.))/1.32+.5;
-  vec3 c=texture2D(uCell,uv).rgb;
-  return vec4(c,ray.z);
+  return texture2D(uCell,uv);
 }
-vec4 reflectLight(vec2 pt){
-  if(uThree>.5)return readGlass(pt,uN);
+vec4 reflectLight(vec2 pt,out float seam){
+  if(uThree>.5)return readGlass(pt,uN,seam);
   float n=floor(uN);
-  vec4 first=readGlass(pt,n);
-  if(fract(uN)>.0001)first=mix(first,readGlass(pt,n+1.),smoothstep(0.,1.,fract(uN)));
+  vec4 first=readGlass(pt,n,seam);
+  if(fract(uN)>.0001){
+    float nextSeam;
+    vec4 second=readGlass(pt,n+1.,nextSeam);
+    float weight=smoothstep(0.,1.,fract(uN));
+    first=mix(first,second,weight);
+    seam=mix(seam,nextSeam,weight);
+  }
   return first;
 }

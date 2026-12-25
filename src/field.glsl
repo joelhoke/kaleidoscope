@@ -7,7 +7,8 @@ void main(){
   lens=xy;
   float z=0.;
   if(uRelief>.5||uShell>.5){
-    vec3 c=reflectLight(xy).rgb;
+    float seam;
+    vec3 c=reflectLight(xy,seam).rgb;
     float light=max(c.r,max(c.g,c.b));
     float r=length(xy);
     z=(.027*(1.-light)+.012*cos(31.*r-2.*uTime)+.047*cos(r*9.-uTime))*uDepth;

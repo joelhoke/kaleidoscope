@@ -738,7 +738,8 @@ art.addEventListener('webglcontextlost',e=>{
 art.addEventListener('webglcontextrestored',()=>{el('#render-error').hidden=true;dirty=true})
 try{
   scene=new Instrument(art)
-  cell=new CellEditor({study:()=>study,now:()=>time,offset:()=>phaseAt(root().composition,selected()),begin:push,update:()=>{dirty=true;schedule()},pause:()=>seek(time),menu,message,resize})
+  cell=new CellEditor({study:()=>study,now:()=>time,offset:()=>phaseAt(root().composition,selected()),
+    background:()=>root().composition.background,begin:push,update:()=>{dirty=true;schedule()},pause:()=>seek(time),menu,message,resize})
   resize();scene.draw(root(),time)
   new ResizeObserver(resize).observe(stage)
 }catch(e){

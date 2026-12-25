@@ -29,7 +29,9 @@ Start with **Amber Bloom** for an outward color wave, **Event Horizon** for a co
 
 ## Compose multiple frames
 
-Choose **Composition** to arrange any motion as a single frame, side-by-side pair, stack, triptych, 2 × 2, or 3 × 3. **Custom grid** supports one to six rows and columns, up to 36 frames. **Spacing** adds equal gutters and an outer margin in the selected background color.
+Choose **Composition** to arrange any motion as a single frame, side-by-side pair, stack, triptych, 2 × 2, or 3 × 3. **Custom grid** supports one to six rows and columns, up to 36 frames.
+
+**Background** colors the gaps between glass pieces in every frame. Keep **Spacing** at 0% for edge-to-edge artwork. Raising it adds gutters and an outer margin in the same color.
 
 ![Three different studies arranged in a triptych with spacing, frame sources, and phase controls visible](docs/composition.jpg)
 
